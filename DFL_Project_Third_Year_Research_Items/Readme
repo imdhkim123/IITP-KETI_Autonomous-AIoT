@@ -1,41 +1,17 @@
-# IITP-KETI Autonomous-AIoT — Installation and Execution Guide
+# Installation Guide
 
-## A Study on Decentralized Federated Learning Optimization Technology for Autonomous On-Device AI Networks
+## IITP-KETI Autonomous-AIoT
 
-This repository contains five complementary research implementations for decentralized federated learning (DFL) optimization in heterogeneous autonomous on-device AI networks. Each component has a separate execution environment and may require its own datasets and hardware. The components are not a single executable pipeline.
-
-## 1. General setup
-
-Clone the repository:
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/imdhkim123/IITP-KETI_Autonomous-AIoT.git
 cd IITP-KETI_Autonomous-AIoT
 ```
 
-Alternatively, extract the downloaded repository ZIP and enter its root directory. All project paths below are relative to that root. Commands are written for Bash on Linux. On Windows, use an appropriate shell and activate Python environments with `.venv\Scripts\Activate.ps1` in PowerShell.
+Use a separate Python virtual environment for each project. The commands below assume Linux/Bash and start from the repository root. Install hardware-compatible PyTorch builds on Raspberry Pi and Jetson.
 
-Install Git, Python, and a ZIP extraction utility. Python 3.10 is a reasonable starting point for the modern desktop projects, but the legacy synchronization implementation has different requirements (see Section 4). On Raspberry Pi or NVIDIA Jetson, install PyTorch and torchvision builds compatible with the device architecture and operating system, and with JetPack where applicable. Do not copy a virtual environment from another device.
-
-Create a separate virtual environment for each component, and use the same software configuration across nodes of a distributed experiment. Check imports and configuration files before starting long experiments. Do not expose research HTTP services to the public internet.
-
-### Repository contents and installation readiness
-
-| Research component | Distributed or simulated | Archive inspection result |
-|---|---|---|
-| HDFL-NAS | Raspberry Pi and Jetson services with an experiment runner | Source and requirements included. Real CIFAR-10 shards and manifests are missing. Synthetic test mode is available. |
-| Consensus HP selection using ATPE | Local MNIST multiprocessing experiment | Source includes a mismatched module filename. Current code actually calls standard TPE. |
-| Performance-aware adaptive buffer synchronization | Digital Twin-managed distributed nodes | Node source, partial datasets and model artifact included. External Digital Twin service and database schema are not included. |
-| D-Cliques topology optimization (RAD-FL) | Eight networked clients and a topology control-plane manager | Source and partial datasets included. Requires model import repair, peer configuration repair and remaining datasets. |
-| Task-dependent adaptive model fusion (TSAF) | Single-process multi-client simulation | Notebook included. Client CSV datasets are not included and paths are machine-specific. |
-
-The following steps are derived from the uploaded repository archive, including the Python source, notebook, configuration files and nested ZIP archives. Full experiments and dependency installations have not been executed or validated. Version suggestions are starting points, not a tested environment lockfile.
-
-## 2. HDFL-NAS — Hierarchical DFL with Neural Architecture Search
-
-### Extract and install
-
-From the repository root:
+### 2. HDFL-NAS
 
 ```bash
 cd DFL_Project_Third_Year_Research_Items/HDFL-NAS/code
@@ -43,202 +19,56 @@ python -m zipfile -e running_code.zip .
 cd running_code/warmup_training
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-# Use this command on a compatible general-purpose PC only.
-# On Jetson or Raspberry Pi, obtain the proper device-specific builds.
-python -m pip install torch torchvision
+pip install -r requirements.txt
+pip install torch torchvision
 ```
 
-The supplied requirements file lists NumPy, Pillow, psutil and Matplotlib. The source also requires PyTorch and torchvision. Both `warmup_training/` and `all_local_devices/` contain a runner, node service, configuration and model code. Use one consistent working directory and matching files for a run. The remainder of this section uses `warmup_training/`.
+Configure device addresses, ports, a fresh shared token and dataset paths in `config.json`. Supply the CIFAR-10 client partitions, manifests and common test dataset.
 
-### Configure the physical devices
-
-Review `config.json` on the runner and every participant.
-
-- Default topology: six Raspberry Pi clients (`pi1`–`pi6`), three Jetson workers (`jetson1`–`jetson3`), and clusters C1, C2 and C3.
-- Set each node URL to its actual reachable address and port. The original configuration uses private laboratory IPs and port 8765.
-- Replace the bundled shared RPC token with a fresh random token and use the same new value on all devices. Treat any publicly uploaded token as exposed. Do not publish a new secret.
-- Check cluster membership, anchors, node indexes, device types and `require_jetson_cuda`.
-- Set `seed`, `dirichlet_alpha`, `data_root`, and `metrics_dir` consistently.
-- A real run requires the matching dataset partition on each device. The configuration defaults to 120 warm-up rounds and 400 collaborative rounds.
-
-### Prepare CIFAR-10 data
-
-The loader reads physical 32 × 32 RGB image folders and does not download or repartition CIFAR-10 automatically. Obtain the original project partitions from the authors or prepare compatible non-overlapping partitions, keeping the official test set separate from training data.
-
-Expected layout on each device (example: pi1):
-
-```text
-data/
-├── clients/
-│   └── pi1/
-│       ├── manifest.json
-│       ├── train/
-│       │   └── <class-name>/*.png
-│       └── test/
-│           └── <class-name>/*.png
-└── global_test/
-    └── <class-name>/*.png
-```
-
-Valid class names: airplane, automobile, bird, cat, deer, dog, frog, horse, ship, truck.
-The manifest must match the configured client, node index, seed, Dirichlet alpha, training count and test count. With global evaluation, each device needs the same official global test set. The provided ZIP does not contain these images or their preparation script.
-
-Verify the local shard (substitute your node ID):
+Start every configured node with its own ID, for example:
 
 ```bash
-python verify_dataset.py --config config.json --node pi1
-```
-
-### Run the experiment
-
-On every device, start its own node process in the chosen implementation directory:
-
-```bash
-# Example on the device corresponding to pi1
 python node.py --config config.json --node pi1
-# Example on a different device corresponding to jetson1
-python node.py --config config.json --node jetson1
 ```
 
-Repeat for all configured node IDs. Keep services running and confirm the network is reachable. Then launch the runner from the matching directory on the experiment host:
+Start the experiment runner:
 
 ```bash
-python runner.py --config config.json --phase all --output ./results/hdf_nas
+python runner.py --config config.json --phase all --output results/hdf_nas
 ```
 
-To run phases separately:
-
-```bash
-python runner.py --config config.json --phase warmup --output ./results/hdf_nas
-python runner.py --config config.json --phase collab \
-  --warmup-checkpoint ./results/hdf_nas/warmup_latest.pt \
-  --output ./results/hdf_nas
-```
-
-### Optional synthetic smoke test
-
-On a copy of `config.json`, set `synthetic: true` and `require_jetson_cuda: false` (JSON booleans). Reduce warm-up and collaborative rounds and local steps. To launch multiple nodes on one PC, change each configured node URL to localhost with a distinct unused port, keep the assigned node IDs, types and clusters, and start each service in its own terminal. This uses randomly generated tensors and CPU fallback, not the real CIFAR-10 experiment. Run the same runner against the copied configuration. It is a connectivity and code-path test, not a benchmark.
-
-### Results
-
-Runner output includes `warmup_latest.pt`, `rpc_and_device_metrics_summary.json` and `all_events.csv`. Device metrics and accuracy CSVs are stored in the configured `metrics_dir`. For distributed runs, collect the metric directories from each device before performing a comprehensive analysis.
-
-## 3. Common Best Consensus HP Selection Using ATPE — Hyperparameter Optimization
-
-### Install
-
-From the repository root:
+### 3. Common Best Consensus HP Selection Using ATPE
 
 ```bash
 cd 'DFL_Project_Third_Year_Research_Items/`Common_Best_Consensus_HP_Selection_Using_ATPE`/Code'
 python3.10 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install torch torchvision hyperopt "numpy<2" pandas scipy "scikit-learn==1.1.3"
-```
-
-The directory name in the archive contains literal backticks, and the main filename contains two spaces. The quotes above are intentional. If the directory is renamed, adjust the path.
-
-### Required source compatibility repair
-
-The supplied `HPO  main.py` imports `mp_train` from `train_module`, but the provided file is named `HPO Train.py`. Copy it to the expected module name:
-
-```bash
+pip install torch torchvision hyperopt "numpy<2" pandas scipy "scikit-learn==1.1.3"
 cp 'HPO Train.py' train_module.py
-python -c "from train_module import mp_train; print('Training module imported')"
-```
-
-The supplied code uses the older scikit-learn `OneHotEncoder(sparse=False)` and `get_feature_names()` APIs. The suggested version is intended to preserve those APIs. If using a newer scikit-learn release, adapt both calls to the corresponding current API instead.
-
-### Data and configuration
-
-The script downloads the MNIST training dataset through torchvision when it is not already cached, so internet connectivity or a local MNIST cache is required. It creates three simulated clients and sets five-fold evaluation, 500 samples per client and one HPO evaluation per client by default. The training module defaults to five global rounds. Adjust those settings only in an experimental copy of the scripts for the intended study.
-
-### Important ATPE distinction
-
-Although the research folder is called ATPE, the current source passes `algo=tpe.suggest` to Hyperopt, which invokes standard TPE. It does not currently invoke ATPE. To reproduce the ATPE method, obtain the intended ATPE implementation or modify and validate the optimization routine and its additional dependencies. Do not report the current TPE implementation as verified ATPE results.
-
-### Run
-
-```bash
 python 'HPO  main.py'
 ```
 
-The main script performs local hyperparameter search, combines client observations, predicts candidate losses, selects common hyperparameters and launches multiprocessing client training. Run it from a fresh working directory or back up prior experiment CSVs to avoid mixing results. The script removes an existing `best_hp_loss.csv` at startup.
+MNIST downloads automatically if not cached. The supplied script currently invokes standard TPE, not ATPE.
 
-### Results
-
-Look for `results/aggregated_hyperparameters.csv`, per-client HPO CSVs, `combined_data.csv`, `generated_samples.csv`, `predicted_losses.csv` and client training histories. The multiprocessing code has a 600-second join timeout and may terminate all processes if a worker exceeds it.
-
-## 4. Performance-Aware Adaptive Buffer Synchronization
-
-### Extract the node implementation
-
-From the repository root:
+### 4. Performance-Aware Adaptive Buffer Synchronization
 
 ```bash
 cd DFL_Project_Third_Year_Research_Items/Performance-Aware-Adaptive-Buffer-Synchronization/Code
 python -m zipfile -e Node.zip .
 cd Node
-```
-
-The archive contains `App.py`, `SLNode.py`, `requirements.txt`, `client_config.json`, `DT_config.json`, a model artifact, selected datasets and example result files.
-
-### Environment and dependencies
-
-This is a legacy TensorFlow/Keras-based project. The provided requirements pin Keras 2.6.0, NumPy 1.19.5, Flask 2.1.2, pandas 1.4.2, PyMySQL 1.0.2, and other packages. The source also imports TensorFlow and PyTorch, which are not listed in the requirements. A separate legacy Python 3.8 environment is a starting point on a supported platform:
-
-```bash
 python3.8 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt "tensorflow==2.6.0" "Werkzeug<3"
-# Install an appropriate PyTorch version for the host and Python 3.8.
+pip install -r requirements.txt "tensorflow==2.6.0" "Werkzeug<3"
 ```
 
-The above dependency combination is not validated on this host. TensorFlow 2.6 is old and may be unavailable for your hardware or operating system. Use the author's original tested environment or port the dependencies and code to supported versions. Do not use legacy dependencies in a publicly exposed service.
-
-### Required infrastructure
-
-This is the node-side implementation only. A complete execution additionally requires:
-
-1. A running Digital Twin management service that provides the `/SLNode` endpoint.
-2. A reachable MySQL-compatible database with the original schema and initialized records for enrolled devices, network topology, model configuration, performance and logging. The source queries tables including `devices`, `configuration`, `models`, `topology`, `performance`, `sl_log` and `RL_weights` (table capitalization must match the deployed database).
-3. A dataset selection and model definition compatible with the database configuration.
-4. Any required device metadata (the `/device_info` route expects `device_info.json`, which is not included).
-5. Configured peer nodes and a protected private network.
-
-The management service, database schema and seed records are not included in this archive. Obtain them from the project authors. Do not attempt full training until they are available.
-
-### Configuration
-
-Update each device's `client_config.json` with its own IP address and port. Update `DT_config.json` with the correct Digital Twin address and port, database host, port, database name, and a restricted database account. Do not publish live credentials or use a passwordless root account.
-
-The archive includes `MINIST/x_train.npy`, `MINIST/y_train.npy`, `MINIST/x_test.npy`, `MINIST/y_test.npy`, `Energy.csv` and `Churn.csv`. The code supports additional dataset names and paths, but those datasets are not all included. Select only the dataset name matching available data and the corresponding model. Preserve the existing `MINIST` spelling used in the source.
-
-### Start the node service
-
-After installing the dependencies, confirming the infrastructure and backing up any existing results:
+Install a compatible PyTorch build. Set `client_config.json` and `DT_config.json` for the devices, Digital Twin service and database. The external Digital Twin service and database schema are required but not included.
 
 ```bash
 python App.py
 ```
 
-The application binds to all interfaces on the configured port (the supplied example uses 5008). Restrict access to the trusted experimental network.
 
-The `/start` and `/RL_weights` endpoints request `/SLNode` from the Digital Twin, overwrite the local `SLNode.py`, and import the downloaded code. This is remote code execution by design. Only use it with a trusted, controlled and authenticated deployment, after verifying the delivered code. Do not invoke these endpoints against unknown or untrusted services. Starting the Flask app alone is not proof that the federated experiment is operational.
-
-### Results
-
-The implementation records `Results/performancebeforeagg.csv`, `Results/performanceaftweragg.csv`, received-model lists and waiting-time logs, with additional database records. Archive prior results before rerunning, since initialization can overwrite files.
-
-## 5. D-Cliques Topology Optimization — RAD-FL
-
-### Extract and install
-
-From the repository root:
+### 5. Optimizing Network Topology with D-Cliques
 
 ```bash
 cd DFL_Project_Third_Year_Research_Items/Optimizing-Network-Topology-with-D-Cliques/Code
@@ -246,194 +76,34 @@ python -m zipfile -e RAD-FL-main.zip .
 cd RAD-FL-main/Code
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirement.txt
-```
-
-The actual requirements filename is `requirement.txt` (singular). Dependencies are aiohttp, Flask, NumPy, PyYAML, SciPy and PyTorch. On Jetson, install the proper device-specific PyTorch build rather than replacing it with an incompatible generic wheel.
-
-### Required source and configuration repairs
-
-Both client launchers import `GNLeNet` from a module named `models`, which is absent in the ZIP. For the included Fashion-MNIST/MNIST model, the supplied `mnist_fashion_mnist_models.py` defines `GNLeNet`. Copy it to the expected module path:
-
-```bash
+pip install -r requirement.txt
 cp mnist_fashion_mnist_models.py models.py
-python -c "from models import GNLeNet; print('GNLeNet imported')"
 ```
 
-The supplied `config/peer_config.yaml` is not valid YAML. The `local_train_samples` records are written as single quoted strings instead of key-value pairs, and some lines contain tab indentation. Make a corrected copy. The following repair operates only on the observed formatting defect and validates the resulting file:
+Repair the malformed `local_train_samples` fields and tab indentation in `config/peer_config.yaml`. Set the IP addresses, dataset paths, and actual sample counts for all eight clients. Obtain the missing partitions and global test set.
+
+On each client, run with its own ID (1–8):
 
 ```bash
-python - <<'PY'
-from pathlib import Path
-import re
-import yaml
-
-src = Path("config/peer_config.yaml")
-dst = Path("config/peer_config.local.yaml")
-s = src.read_text().replace("\t", "    ")
-s = re.sub(r'"local_train_samples:\s*(\d+)"',
-           r'"local_train_samples": \1', s)
-doc = yaml.safe_load(s)
-assert set(map(int, doc["peers"])) == set(range(1, 9))
-assert all(int(p["local_train_samples"]) > 0 for p in doc["peers"].values())
-dst.write_text(s)
-print("Validated:", dst)
-PY
+python hardware_training_client.py --client_id 1 --peer_config config/peer_config.yaml --experiment_config config/experiment_config.yaml
 ```
 
-Then edit `config/peer_config.local.yaml` to set each device's real IP, port, local dataset directory, hardware type, expected CPU or CUDA device and actual local training sample count. Copy this same corrected configuration to every client and the manager. Revalidate after editing.
-
-The topology manager enforces eight client IDs (1–8), with IDs 1–4 in clique 1 and 5–8 in clique 2. Do not remove clients without modifying and validating the topology code.
-
-### Prepare Fashion-MNIST / MNIST partitions
-
-The archive's directory `RAD-FL-main/Dataset /` contains a trailing space in its name. The included alpha=0.3 Fashion-MNIST partition contains local data for clients 1, 2, 7 and 8, plus common global validation data. Clients 3–6 and the required `global_test.pt` are missing. The full eight-client experiment cannot run using only the included files.
-
-The dataset README provides a [project dataset download folder](https://drive.google.com/drive/folders/1P1ui6GczPej_3CoKiJT31vYAzUhQjv4C?usp=sharing). Obtain the missing partitions and common test set from the project authors if unavailable. Access and contents of the external folder have not been verified.
-
-Expected local dataset directory for each client:
-
-```text
-dataset/
-├── local_train.pt
-├── local_validation.pt
-├── global_validation.pt
-└── global_test.pt
-```
-
-The loader accepts trusted PyTorch TensorDataset objects, image/label dictionaries or feature/label tensor pairs. Keep the common validation and test sets identical on all clients. The project may load serialized objects with `weights_only=False`, so use only trusted dataset and checkpoint files. Match the model to the image shape and dataset. The default GNLeNet is a 1-channel model for 28 × 28 images.
-
-### Configure the experiment
-
-The fixed-learning-rate variant uses `config/experiment_config.yaml`. The learning-rate decay variant uses `config/experiment_config_lr_decay.yaml`. Use the same selected file for all eight peers and the topology manager. The supplied fixed-rate configuration has 100 rounds, three local epochs, batch size 64 and learning rate 0.01.
-
-Update the run ID, random seed, port assignments and checkpoint paths if needed. The bundled initial checkpoints are seed-specific. Ensure all clients use the same experiment initialization and compatible checkpoint.
-
-### Launch fixed-learning-rate experiment
-
-Start one client script on each assigned device with its unique ID:
+On the manager:
 
 ```bash
-# Example on client 1; repeat with IDs 2 through 8 on their respective devices.
-python hardware_training_client.py --client_id 1 \
-  --peer_config config/peer_config.local.yaml \
-  --experiment_config config/experiment_config.yaml
+python hardware_topology_manager.py --peer_config config/peer_config.yaml --experiment_config config/experiment_config.yaml
 ```
 
-Start the topology manager on the control host after launching all clients:
-
-```bash
-python hardware_topology_manager.py \
-  --peer_config config/peer_config.local.yaml \
-  --experiment_config config/experiment_config.yaml \
-  --results_root results
-```
-
-For learning-rate decay, use `hardware_training_client_lr_decay.py` on all clients and replace the experiment configuration argument in both commands with `config/experiment_config_lr_decay.yaml`.
-
-The manager coordinates topology and mixing weights. Neighboring devices exchange and aggregate model parameters directly, rather than uploading every model for centralized aggregation.
-
-### Results
-
-Manager artifacts are written to `results/<run_id>/`; client logs are written to the configured startup log directory (default `logs/`). Outputs include configuration snapshots, per-round client reports, topology and learning metrics. Gather peer logs from every device for a complete analysis.
-
-## 6. Task-Dependent Adaptive Model Fusion — TSAF
-
-### Install
-
-From the repository root:
+### 6. Task-Dependent Adaptive Model Fusion
 
 ```bash
 cd DFL_Project_Third_Year_Research_Items/Task-Dependent-Adaptive-Model-Fusion/Code
 python3.10 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install numpy pandas scikit-learn tensorflow jupyter ipykernel
-python -m ipykernel install --user --name tsaf --display-name "Python (TSAF)"
-```
-
-The notebook documents Python 3.10.19. The exact original dependency versions are not included. TensorFlow must be compatible with the installed Python, CPU/GPU architecture and OS.
-
-### Prepare client data
-
-The notebook expects five separate CSV files, `client_1.csv` through `client_5.csv`. These files are not included. Obtain the original client data or prepare files with the same schema. Do not treat synthetic data as the original dataset.
-
-```text
-Code/
-├── TSAF.ipynb
-└── Clients/
-    ├── client_1.csv
-    ├── client_2.csv
-    ├── client_3.csv
-    ├── client_4.csv
-    └── client_5.csv
-```
-
-Each file requires these column names:
-
-```text
-lidar_min,lidar_max,ultrasonic_left,ultrasonic_right,orientation,task1,task2,task3
-```
-
-The first five columns contain finite numeric sensor features. The last three contain classification labels. Task 1 must have exactly two classes in the combined training vocabulary. Tasks 2 and 3 require at least two classes. Ensure each label present in validation or test data is represented in the combined training vocabulary. Use group-aware or chronological partitions when required by the data collection process.
-
-### Update the notebook configuration
-
-Open `TSAF.ipynb` and replace the original machine-specific absolute paths in the first code cell with valid local paths:
-
-```python
-CLIENT_DIR = Path("./Clients")
-SAVE_DIR = Path("./results/corrected_run")
-```
-
-Defaults are five clients, 140 rounds, three local epochs, a batch size of 32 and a learning rate of 0.001. The code fits scalers using training data, uses validation precision to compute adaptive task fusion weights, and evaluates the test sets only at the final round. For initial troubleshooting, reduce round and epoch counts on a copy of the notebook.
-
-### Execute the notebook
-
-```bash
+pip install numpy pandas scikit-learn tensorflow jupyter
 jupyter notebook TSAF.ipynb
 ```
 
-Select the Python (TSAF) kernel and run the notebook. The supplied notebook is a single-process simulation of a fully connected DFL mesh, not a network service.
 
-Alternatively, convert it to a Python script after updating and saving the paths:
 
-```bash
-jupyter nbconvert --to python TSAF.ipynb
-python TSAF.py
-```
-
-If nbconvert produces a different output filename, execute the generated Python file instead.
-
-### Results
-
-Under the configured `SAVE_DIR`, the code writes:
-
-- `mesh_perf_logs_adaptive/` and `mesh_loss_logs_adaptive/`
-- `task_specific_fusion_weights.csv`
-- `final_test_metrics.csv`
-- `final_test_mean_by_task.csv` and `final_test_macro_average.csv`
-- `final_models/`, containing saved Keras client models
-- Configuration and client split/scaler artifacts
-
-## 7. Reproducibility and troubleshooting
-
-- Keep a record of device specification, OS, Python, PyTorch or TensorFlow versions, package versions, random seeds, data partitions and exact configuration files.
-- Keep original source archives unchanged and apply setup fixes to working copies. Record any algorithm changes separately from installation repairs.
-- Verify that data paths are local to each device, that class mappings and model input shapes match, and that all peers use the same relevant config.
-- For real distributed runs, check private network connectivity and firewall permissions. Avoid enabling research servers on internet-facing interfaces.
-- Replace exposed configuration tokens and credentials. Obtain verified source code and trustworthy model/data archives.
-- Never claim synthetic tests or partial data runs reproduce reported benchmark results.
-- For experiment reproducibility, publish the missing datasets or authorized access instructions, dependency lockfiles, exact launch instructions, and the external Digital Twin/database components where permissible.
-
-## 8. Project information
-
-Research affiliation: Big Data Research Center / Department of Computer Engineering, Jeju National University, Republic of Korea.
-
-Research supervisor: Prof. Do Hyeun Kim (kimdh@jejunu.ac.kr).
-
-Repository: [IITP-KETI_Autonomous-AIoT](https://github.com/imdhkim123/IITP-KETI_Autonomous-AIoT)
-
-The repository's main branch includes an MIT license. Individual third-party components and external datasets remain subject to their applicable licenses. Verify the license is also included in any downloadable release intended for redistribution.
-
+License: MIT.

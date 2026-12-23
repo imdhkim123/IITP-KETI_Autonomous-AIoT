@@ -1,1 +1,2 @@
 
+A decentralized federated learning (DFL) optimization framework for autonomous on-device AI networks, integrating hierarchical neural architecture search, consensus-based hyperparameter optimization using ATPE, performance-aware adaptive model synchronization, D-Cliques-based topology optimization, and task-dependent adaptive model fusion.
